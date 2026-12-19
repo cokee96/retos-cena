@@ -23,11 +23,15 @@ export default function Game() {
 
   const me = players.find(p => p.id === playerId);
   const otherPlayers = players.filter(p => p.id !== playerId);
-  const canDenounce = (me?.denouncesLeft ?? 0) > 0;
+  const skipsLeft = me?.skipsLeft ?? 0;
 
   function markDone() {
     if (!currentChallenge) return;
     socket.emit('challenge_done', { challengeId: currentChallenge.id });
+  }
+
+  function skipChallenge() {
+    socket.emit('skip_challenge');
   }
 
   function endGame() {
@@ -39,7 +43,7 @@ export default function Game() {
       {/* Top bar */}
       <div className="flex justify-between items-center py-2">
         <div className="text-white/40 text-sm">
-          🎯 Denuncias: <span className="text-white font-bold">{me?.denouncesLeft ?? 0}</span>
+          ⏭ Pases: <span className={`font-bold ${skipsLeft === 0 ? 'text-accent' : 'text-white'}`}>{skipsLeft}</span>
         </div>
         <div className="text-white/40 text-sm">
           👥 {players.length} jugadores
@@ -62,6 +66,11 @@ export default function Game() {
               <p className="text-xl font-semibold leading-relaxed">
                 {currentChallenge.text}
               </p>
+              {currentChallenge.denounceable === false && (
+                <div className="bg-gold/10 border border-gold/30 rounded-xl px-3 py-2 text-xs text-gold">
+                  🛡️ Reto no denunciable — puedes hacerlo abiertamente
+                </div>
+              )}
             </div>
           ) : (
             <div className="text-center text-white/40 space-y-3">
@@ -81,13 +90,22 @@ export default function Game() {
             ✓ ¡Hecho!
           </button>
 
-          <button
-            className={`btn-secondary ${!canDenounce ? 'opacity-30 cursor-not-allowed' : ''}`}
-            onClick={() => canDenounce && showDenouncePicker()}
-            disabled={!canDenounce || otherPlayers.length === 0}
-          >
-            🚨 Denunciar {!canDenounce && '(sin denuncias)'}
-          </button>
+          <div className="flex gap-3">
+            <button
+              className="btn-secondary flex-1"
+              onClick={() => showDenouncePicker()}
+              disabled={otherPlayers.length === 0}
+            >
+              🚨 Denunciar
+            </button>
+            <button
+              className={`btn-secondary flex-1 ${skipsLeft === 0 ? 'opacity-30 cursor-not-allowed' : ''}`}
+              onClick={skipChallenge}
+              disabled={!currentChallenge || skipsLeft === 0}
+            >
+              ⏭ Pasar ({skipsLeft})
+            </button>
+          </div>
         </div>
 
         {/* Players overview */}
@@ -100,7 +118,7 @@ export default function Game() {
                   {p.name[0].toUpperCase()}
                 </div>
                 <span className="text-sm">{p.name}</span>
-                <span className="text-white/30 text-xs">×{p.denouncesLeft}</span>
+                <span className="text-white/30 text-xs">⏭{p.skipsLeft}</span>
               </div>
             ))}
           </div>

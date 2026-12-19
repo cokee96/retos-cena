@@ -5,12 +5,12 @@ const { assignChallenge, logEvent, getRanking, getActivePlayers } = require('../
 function getRoomState(roomId) {
   const room = db.prepare('SELECT * FROM rooms WHERE id = ?').get(roomId);
   if (!room) return null;
-  const players = db.prepare('SELECT id, name, denounces_left, is_host FROM players WHERE room_id = ?').all(roomId);
+  const players = db.prepare('SELECT id, name, skips_left, is_host FROM players WHERE room_id = ?').all(roomId);
   return {
     code: room.code,
     status: room.status,
     config: JSON.parse(room.config_json),
-    players: players.map(p => ({ id: p.id, name: p.name, denouncesLeft: p.denounces_left, isHost: !!p.is_host })),
+    players: players.map(p => ({ id: p.id, name: p.name, skipsLeft: p.skips_left, isHost: !!p.is_host })),
   };
 }
 
@@ -33,12 +33,11 @@ function registerHandlers(io, socket) {
       if (taken) return socket.emit('error', { message: 'Ese nombre ya está en uso en esta sala' });
 
       const isFirstPlayer = db.prepare('SELECT COUNT(*) as c FROM players WHERE room_id = ?').get(room.id).c === 0;
-      const config = JSON.parse(room.config_json);
       const newToken = uuidv4();
       const newId = uuidv4();
       db.prepare(
-        'INSERT INTO players (id, room_id, name, socket_id, denounces_left, token, is_host) VALUES (?, ?, ?, ?, ?, ?, ?)'
-      ).run(newId, room.id, name, socket.id, config.maxDenounces ?? 3, newToken, isFirstPlayer ? 1 : 0);
+        'INSERT INTO players (id, room_id, name, socket_id, skips_left, token, is_host) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      ).run(newId, room.id, name, socket.id, 5, newToken, isFirstPlayer ? 1 : 0);
       player = db.prepare('SELECT * FROM players WHERE id = ?').get(newId);
     } else {
       db.prepare('UPDATE players SET socket_id = ? WHERE id = ?').run(socket.id, player.id);
@@ -121,7 +120,7 @@ function registerHandlers(io, socket) {
   });
 
   // --- UPDATE CONFIG ---
-  socket.on('update_config', ({ categories, maxDenounces }) => {
+  socket.on('update_config', ({ categories }) => {
     const { playerId, roomId, roomCode } = socket.data;
     if (!playerId) return;
     const player = db.prepare('SELECT * FROM players WHERE id = ?').get(playerId);
@@ -131,10 +130,6 @@ function registerHandlers(io, socket) {
 
     const config = JSON.parse(room.config_json);
     if (categories) config.categories = categories;
-    if (maxDenounces != null) {
-      config.maxDenounces = maxDenounces;
-      db.prepare('UPDATE players SET denounces_left = ? WHERE room_id = ?').run(maxDenounces, roomId);
-    }
     db.prepare('UPDATE rooms SET config_json = ? WHERE id = ?').run(JSON.stringify(config), roomId);
     io.to(roomCode).emit('room_state', getRoomState(roomId));
   });
@@ -196,25 +191,21 @@ function registerHandlers(io, socket) {
   });
 
   // --- DENOUNCE ---
-  // Spends 1 denounce immediately. Honor system: accused decides to admit or deny.
+  // Unlimited denounces. If the accused denies, the denouncer drinks instead.
   socket.on('denounce', ({ targetId }) => {
     const { playerId, roomId } = socket.data;
     if (!playerId) return;
 
     const denouncer = db.prepare('SELECT * FROM players WHERE id = ?').get(playerId);
-    if (!denouncer || denouncer.denounces_left <= 0) return socket.emit('error', { message: 'Sin denuncias disponibles' });
+    if (!denouncer) return;
 
-    // Check denounceability BEFORE spending (don't waste a denounce on a non-denounceable challenge)
+    // Check denounceability before allowing
     const preCheck = db.prepare(
       "SELECT denounceable FROM challenges WHERE executor_id = ? AND target_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1"
     ).get(targetId, playerId);
     if (preCheck && !preCheck.denounceable) {
       return socket.emit('error', { message: 'Ese reto no se puede denunciar' });
     }
-
-    // Spend the denounce immediately
-    db.prepare('UPDATE players SET denounces_left = denounces_left - 1 WHERE id = ?').run(playerId);
-    const newDenounces = denouncer.denounces_left - 1;
 
     // Find active challenge from accused targeting denouncer (if any)
     const challenge = db.prepare(
@@ -237,7 +228,7 @@ function registerHandlers(io, socket) {
     if (accusedSocket) {
       accusedSocket.emit('denounced', { denounceEventId, denouncerName: denouncer.name });
     }
-    socket.emit('denounce_sent', { denounceEventId, denouncesLeft: newDenounces });
+    socket.emit('denounce_sent', { denounceEventId });
   });
 
   // --- ADMIT DENOUNCE ---
@@ -295,14 +286,38 @@ function registerHandlers(io, socket) {
       socket.emit('new_challenge', { id: challenge.id, text: challenge.text, targetName: target?.name ?? null });
     }
 
-    // Notify denouncer: denied, no mechanical consequence
+    // Denouncer drinks as penalty for the failed denounce
     const denouncerSocket = findSocket(io, payload.denouncerId);
     const accusedPlayer = db.prepare('SELECT name FROM players WHERE id = ?').get(playerId);
     if (denouncerSocket) {
-      denouncerSocket.emit('denounce_resolved', { result: 'denied', accusedName: accusedPlayer?.name });
+      logEvent(roomId, 'drink', { targetId: payload.denouncerId, denounceEventId });
+      denouncerSocket.emit('denounce_resolved', { result: 'denied', accusedName: accusedPlayer?.name, mustDrink: true });
     }
 
     socket.emit('denounce_resolved', { result: 'denied_won' });
+  });
+
+  // --- SKIP CHALLENGE ---
+  socket.on('skip_challenge', () => {
+    const { playerId, roomId, roomCode } = socket.data;
+    if (!playerId) return;
+
+    const player = db.prepare('SELECT * FROM players WHERE id = ?').get(playerId);
+    if (!player || player.skips_left <= 0) return socket.emit('error', { message: 'Sin pases disponibles' });
+
+    const challenge = db.prepare(
+      "SELECT * FROM challenges WHERE executor_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1"
+    ).get(playerId);
+    if (!challenge) return socket.emit('error', { message: 'No tienes reto activo' });
+
+    db.prepare("UPDATE challenges SET status = 'skipped' WHERE id = ?").run(challenge.id);
+    db.prepare('UPDATE players SET skips_left = skips_left - 1 WHERE id = ?').run(playerId);
+
+    const newChallenge = assignChallenge(roomId, playerId);
+    if (newChallenge) {
+      io.to(roomCode).emit('room_state', getRoomState(roomId));
+      socket.emit('new_challenge', { id: newChallenge.id, text: newChallenge.text, targetName: newChallenge.targetName, denounceable: newChallenge.denounceable });
+    }
   });
 
   // --- END GAME ---

@@ -5,7 +5,7 @@ export default function DenounceResultModal() {
   const data = denounceResultVisible;
   if (!data) return null;
 
-  const { result, accusedName } = data;
+  const { result, accusedName, mustDrink } = data;
 
   const content = {
     admitted: {
@@ -16,16 +16,18 @@ export default function DenounceResultModal() {
       titleColor: 'text-green-400',
     },
     denied: {
-      emoji: '🙅',
-      title: 'Denuncia rechazada',
-      text: `${accusedName} lo ha negado. Cuestión de honor.`,
-      color: 'border-white/20 bg-white/5',
-      titleColor: 'text-white',
+      emoji: mustDrink ? '🍺' : '🙅',
+      title: mustDrink ? '¡Fallaste la denuncia!' : 'Denuncia rechazada',
+      text: mustDrink
+        ? `${accusedName} lo ha negado. ¡Bebes tú!`
+        : `${accusedName} lo ha negado.`,
+      color: mustDrink ? 'border-accent/50 bg-accent/10' : 'border-white/20 bg-white/5',
+      titleColor: mustDrink ? 'text-accent' : 'text-white',
     },
     denied_won: {
       emoji: '😎',
       title: '¡Denuncia rechazada!',
-      text: 'Negado. Que cargue con ello en su conciencia.',
+      text: 'El denunciante bebe por fallar.',
       color: 'border-green-500/50 bg-green-500/10',
       titleColor: 'text-green-400',
     },

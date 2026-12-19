@@ -16,8 +16,6 @@ export default function Lobby() {
   const [localCategories, setLocalCategories] = useState(
     config.categories || ['conversation', 'physical', 'daring', 'innocent', 'group']
   );
-  const [localDenounces, setLocalDenounces] = useState(config.maxDenounces ?? 3);
-
   function toggleCategory(id) {
     if (localCategories.includes(id)) {
       if (localCategories.length === 1) return; // at least 1 required
@@ -28,7 +26,7 @@ export default function Lobby() {
   }
 
   function saveConfig() {
-    socket.emit('update_config', { categories: localCategories, maxDenounces: localDenounces });
+    socket.emit('update_config', { categories: localCategories });
     setShowConfig(false);
   }
 
@@ -103,14 +101,6 @@ export default function Lobby() {
                     </button>
                   ))}
                 </div>
-              </div>
-              <div className="space-y-2">
-                <p className="text-white/50 text-sm">Denuncias por jugador: <strong className="text-white">{localDenounces}</strong></p>
-                <input
-                  type="range" min="1" max="10" value={localDenounces}
-                  onChange={e => setLocalDenounces(Number(e.target.value))}
-                  className="w-full accent-accent"
-                />
               </div>
               <div className="flex gap-3">
                 <button className="btn-primary py-3 text-base" onClick={saveConfig}>Guardar</button>
