@@ -27,9 +27,26 @@ function assignChallenge(roomId, executorId) {
   const categories = config.categories || ['conversation', 'physical', 'daring', 'innocent', 'group'];
 
   const usedRows = db.prepare('SELECT text FROM challenges WHERE room_id = ?').all(roomId);
-  const usedTexts = usedRows.map(r => r.text);
+  const storedTexts = usedRows.map(r => r.text);
 
-  const challenge = pickChallenge(categories, usedTexts);
+  // Convert stored (substituted) texts back to templates so the dedup works for
+  // individual challenges. For each pool template, check if any player-name
+  // substitution of it already appears in the challenges table.
+  const players = getActivePlayers(roomId);
+  const playerNames = players.map(p => p.name);
+  const usedTemplates = new Set(storedTexts); // group challenges stored as-is
+  for (const poolItem of challengePool) {
+    if (poolItem.category !== 'group') {
+      for (const name of playerNames) {
+        if (storedTexts.includes(poolItem.text.replace('{target}', name))) {
+          usedTemplates.add(poolItem.text);
+          break;
+        }
+      }
+    }
+  }
+
+  const challenge = pickChallenge(categories, [...usedTemplates]);
   if (!challenge) return null;
 
   let targetId = null;
@@ -76,7 +93,15 @@ function getRanking(roomId) {
 
   const stats = {};
   for (const p of players) {
-    stats[p.id] = { name: p.name, completed: 0, drinks: 0, denouncesCorrect: 0 };
+    stats[p.id] = {
+      name: p.name,
+      completed: 0,
+      drinks: 0,
+      challengesReceived: 0,
+      denouncesMade: 0,
+      denouncesCorrect: 0,
+      denouncesFailed: 0,
+    };
   }
 
   for (const ev of events) {
@@ -86,12 +111,26 @@ function getRanking(roomId) {
         if (stats[payload.executorId]) stats[payload.executorId].completed++;
         break;
       case 'drink':
-        if (payload.targetId && stats[payload.targetId]) stats[payload.targetId].drinks++;
+        if (payload.targetId && stats[payload.targetId]) {
+          stats[payload.targetId].drinks++;
+          if (payload.denounceEventId) stats[payload.targetId].denouncesFailed++;
+        }
+        break;
+      case 'denounce':
+        if (stats[payload.denouncerId]) stats[payload.denouncerId].denouncesMade++;
         break;
       case 'denounce_correct':
         if (stats[payload.denouncerId]) stats[payload.denouncerId].denouncesCorrect++;
         break;
     }
+  }
+
+  // Count how many completed challenges had each player as target
+  const received = db.prepare(
+    "SELECT target_id, COUNT(*) as c FROM challenges WHERE room_id = ? AND target_id IS NOT NULL AND status = 'done' GROUP BY target_id"
+  ).all(roomId);
+  for (const row of received) {
+    if (stats[row.target_id]) stats[row.target_id].challengesReceived = row.c;
   }
 
   return Object.values(stats).sort((a, b) => b.completed - a.completed);
