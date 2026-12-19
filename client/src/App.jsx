@@ -5,9 +5,10 @@ import Home from './screens/Home';
 import Lobby from './screens/Lobby';
 import Game from './screens/Game';
 import Ranking from './screens/Ranking';
+import Reconnect from './screens/Reconnect';
 
 export default function App() {
-  const { token, roomCode, roomStatus, setSession, setRoomState, setChallenge, showDrink, showDenounce, showDenounceResult, setRanking, setError, clearSession } = useStore();
+  const { token, roomCode, roomStatus, reconnectFailed, setSession, setRoomState, setChallenge, showDrink, showDenounce, showDenounceResult, setRanking, setError, clearSession } = useStore();
 
   useEffect(() => {
     socket.connect();
@@ -21,7 +22,7 @@ export default function App() {
     socket.on('connect', handleConnect);
 
     socket.on('reconnect_failed', () => {
-      clearSession();
+      useStore.setState({ reconnectFailed: true });
     });
 
     socket.on('joined', ({ token: t, playerId, isHost }) => {
@@ -79,6 +80,7 @@ export default function App() {
     };
   }, []);
 
+  if (reconnectFailed && roomCode) return <Reconnect />;
   if (roomStatus === 'ended') return <Ranking />;
   if (roomStatus === 'playing') return <Game />;
   if (roomCode && roomStatus === 'waiting') return <Lobby />;

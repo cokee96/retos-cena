@@ -85,6 +85,41 @@ function registerHandlers(io, socket) {
     }
   });
 
+  // --- REJOIN (when token is gone but room still active) ---
+  socket.on('rejoin_room', ({ code, name }) => {
+    if (!code || !name) return socket.emit('error', { message: 'Código y nombre requeridos' });
+
+    const room = db.prepare('SELECT * FROM rooms WHERE code = ?').get(code.toUpperCase());
+    if (!room) return socket.emit('error', { message: 'Sala no encontrada' });
+
+    const player = db.prepare('SELECT * FROM players WHERE room_id = ? AND name = ?').get(room.id, name.trim());
+    if (!player) return socket.emit('error', { message: 'No hay ningún jugador con ese nombre en esta sala' });
+
+    const newToken = require('uuid').v4();
+    db.prepare('UPDATE players SET socket_id = ?, token = ? WHERE id = ?').run(socket.id, newToken, player.id);
+    socket.join(room.code);
+    socket.data.playerId = player.id;
+    socket.data.roomCode = room.code;
+    socket.data.roomId = room.id;
+
+    socket.emit('joined', { token: newToken, playerId: player.id, isHost: !!player.is_host });
+    socket.emit('room_state', getRoomState(room.id));
+
+    if (room.status === 'playing') {
+      const activeChallenge = db.prepare(
+        "SELECT * FROM challenges WHERE executor_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1"
+      ).get(player.id);
+      if (activeChallenge) {
+        const target = activeChallenge.target_id
+          ? db.prepare('SELECT name FROM players WHERE id = ?').get(activeChallenge.target_id)
+          : null;
+        socket.emit('new_challenge', { id: activeChallenge.id, text: activeChallenge.text, targetName: target?.name ?? null });
+      }
+    } else if (room.status === 'ended') {
+      socket.emit('game_ended', { ranking: getRanking(room.id) });
+    }
+  });
+
   // --- UPDATE CONFIG ---
   socket.on('update_config', ({ categories, maxDenounces }) => {
     const { playerId, roomId, roomCode } = socket.data;

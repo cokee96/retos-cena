@@ -24,6 +24,7 @@ export const useStore = create((set, get) => ({
 
   // Room state
   roomStatus: loadSession().roomStatus || null, // 'waiting' | 'playing' | 'ended'
+  reconnectFailed: false,
   players: [],
   config: {},
 
@@ -44,7 +45,7 @@ export const useStore = create((set, get) => ({
 
   clearSession: () => {
     localStorage.removeItem(SESSION_KEY);
-    set({ token: null, playerId: null, playerName: null, roomCode: null, isHost: false, roomStatus: null });
+    set({ token: null, playerId: null, playerName: null, roomCode: null, isHost: false, roomStatus: null, reconnectFailed: false });
   },
 
   setRoomState: (state) => {
