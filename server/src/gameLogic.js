@@ -55,12 +55,13 @@ function assignChallenge(roomId, executorId) {
   }
 
   const text = targetName ? challenge.text.replace('{target}', targetName) : challenge.text;
+  const denounceable = challenge.denounceable !== false ? 1 : 0;
   const id = uuidv4();
   db.prepare(
-    'INSERT INTO challenges (id, room_id, executor_id, target_id, text, status) VALUES (?, ?, ?, ?, ?, ?)'
-  ).run(id, roomId, executorId, targetId, text, 'pending');
+    'INSERT INTO challenges (id, room_id, executor_id, target_id, text, status, denounceable) VALUES (?, ?, ?, ?, ?, ?, ?)'
+  ).run(id, roomId, executorId, targetId, text, 'pending', denounceable);
 
-  return { id, text, targetId, targetName, isGroup: challenge.category === 'group' };
+  return { id, text, targetId, targetName, isGroup: challenge.category === 'group', denounceable: denounceable === 1 };
 }
 
 function logEvent(roomId, type, payload) {

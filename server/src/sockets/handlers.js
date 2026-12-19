@@ -78,7 +78,7 @@ function registerHandlers(io, socket) {
         const target = activeChallenge.target_id
           ? db.prepare('SELECT name FROM players WHERE id = ?').get(activeChallenge.target_id)
           : null;
-        socket.emit('new_challenge', { id: activeChallenge.id, text: activeChallenge.text, targetName: target?.name ?? null });
+        socket.emit('new_challenge', { id: activeChallenge.id, text: activeChallenge.text, targetName: target?.name ?? null, denounceable: !!activeChallenge.denounceable });
       }
     } else if (room.status === 'ended') {
       socket.emit('game_ended', { ranking: getRanking(room.id) });
@@ -113,7 +113,7 @@ function registerHandlers(io, socket) {
         const target = activeChallenge.target_id
           ? db.prepare('SELECT name FROM players WHERE id = ?').get(activeChallenge.target_id)
           : null;
-        socket.emit('new_challenge', { id: activeChallenge.id, text: activeChallenge.text, targetName: target?.name ?? null });
+        socket.emit('new_challenge', { id: activeChallenge.id, text: activeChallenge.text, targetName: target?.name ?? null, denounceable: !!activeChallenge.denounceable });
       }
     } else if (room.status === 'ended') {
       socket.emit('game_ended', { ranking: getRanking(room.id) });
@@ -159,7 +159,7 @@ function registerHandlers(io, socket) {
       const challenge = assignChallenge(roomId, p.id);
       if (!challenge) continue;
       const ps = findSocket(io, p.id);
-      if (ps) ps.emit('new_challenge', { id: challenge.id, text: challenge.text, targetName: challenge.targetName });
+      if (ps) ps.emit('new_challenge', { id: challenge.id, text: challenge.text, targetName: challenge.targetName, denounceable: challenge.denounceable });
     }
   });
 
@@ -188,7 +188,7 @@ function registerHandlers(io, socket) {
     // Assign new challenge to executor
     const newChallenge = assignChallenge(roomId, playerId);
     if (newChallenge) {
-      socket.emit('new_challenge', { id: newChallenge.id, text: newChallenge.text, targetName: newChallenge.targetName });
+      socket.emit('new_challenge', { id: newChallenge.id, text: newChallenge.text, targetName: newChallenge.targetName, denounceable: newChallenge.denounceable });
     } else {
       db.prepare("UPDATE rooms SET status = 'ended' WHERE id = ?").run(roomId);
       io.to(roomCode).emit('game_ended', { ranking: getRanking(roomId) });
@@ -203,6 +203,14 @@ function registerHandlers(io, socket) {
 
     const denouncer = db.prepare('SELECT * FROM players WHERE id = ?').get(playerId);
     if (!denouncer || denouncer.denounces_left <= 0) return socket.emit('error', { message: 'Sin denuncias disponibles' });
+
+    // Check denounceability BEFORE spending (don't waste a denounce on a non-denounceable challenge)
+    const preCheck = db.prepare(
+      "SELECT denounceable FROM challenges WHERE executor_id = ? AND target_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1"
+    ).get(targetId, playerId);
+    if (preCheck && !preCheck.denounceable) {
+      return socket.emit('error', { message: 'Ese reto no se puede denunciar' });
+    }
 
     // Spend the denounce immediately
     db.prepare('UPDATE players SET denounces_left = denounces_left - 1 WHERE id = ?').run(playerId);
@@ -260,7 +268,7 @@ function registerHandlers(io, socket) {
     // Assign new challenge to accused
     const newChallenge = assignChallenge(roomId, playerId);
     if (newChallenge) {
-      socket.emit('new_challenge', { id: newChallenge.id, text: newChallenge.text, targetName: newChallenge.targetName });
+      socket.emit('new_challenge', { id: newChallenge.id, text: newChallenge.text, targetName: newChallenge.targetName, denounceable: newChallenge.denounceable });
     }
   });
 

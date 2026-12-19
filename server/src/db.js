@@ -33,9 +33,10 @@ db.exec(`
     id TEXT PRIMARY KEY,
     room_id TEXT NOT NULL REFERENCES rooms(id),
     executor_id TEXT NOT NULL REFERENCES players(id),
-    target_id TEXT NOT NULL REFERENCES players(id),
+    target_id TEXT REFERENCES players(id),
     text TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'pending',
+    denounceable INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
 
