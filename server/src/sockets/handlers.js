@@ -289,7 +289,7 @@ function registerHandlers(io, socket) {
       const target = challenge.target_id
         ? db.prepare('SELECT name FROM players WHERE id = ?').get(challenge.target_id)
         : null;
-      socket.emit('new_challenge', { id: challenge.id, text: challenge.text, targetName: target?.name ?? null });
+      socket.emit('new_challenge', { id: challenge.id, text: challenge.text, targetName: target?.name ?? null, denounceable: !!challenge.denounceable });
     }
 
     // Denouncer drinks as penalty for the failed denounce
