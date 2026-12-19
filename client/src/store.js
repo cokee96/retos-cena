@@ -27,6 +27,7 @@ export const useStore = create((set, get) => ({
   reconnectFailed: false,
   players: [],
   config: {},
+  hasNonDenounceable: false,
 
   // Game state
   currentChallenge: null, // { id, text, targetName }
@@ -51,7 +52,7 @@ export const useStore = create((set, get) => ({
   setRoomState: (state) => {
     const session = { ...loadSession(), roomStatus: state.status };
     saveSession(session);
-    set({ roomStatus: state.status, players: state.players, config: state.config });
+    set({ roomStatus: state.status, players: state.players, config: state.config, hasNonDenounceable: !!state.hasNonDenounceable });
   },
 
   setChallenge: (challenge) => set({ currentChallenge: challenge }),

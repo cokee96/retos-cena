@@ -6,11 +6,15 @@ function getRoomState(roomId) {
   const room = db.prepare('SELECT * FROM rooms WHERE id = ?').get(roomId);
   if (!room) return null;
   const players = db.prepare('SELECT id, name, skips_left, is_host FROM players WHERE room_id = ?').all(roomId);
+  const { c: ndCount } = db.prepare(
+    "SELECT COUNT(*) as c FROM challenges WHERE room_id = ? AND status = 'pending' AND denounceable = 0"
+  ).get(roomId);
   return {
     code: room.code,
     status: room.status,
     config: JSON.parse(room.config_json),
     players: players.map(p => ({ id: p.id, name: p.name, skipsLeft: p.skips_left, isHost: !!p.is_host })),
+    hasNonDenounceable: ndCount > 0,
   };
 }
 
@@ -183,6 +187,7 @@ function registerHandlers(io, socket) {
     // Assign new challenge to executor
     const newChallenge = assignChallenge(roomId, playerId);
     if (newChallenge) {
+      io.to(roomCode).emit('room_state', getRoomState(roomId));
       socket.emit('new_challenge', { id: newChallenge.id, text: newChallenge.text, targetName: newChallenge.targetName, denounceable: newChallenge.denounceable });
     } else {
       db.prepare("UPDATE rooms SET status = 'ended' WHERE id = ?").run(roomId);
@@ -259,6 +264,7 @@ function registerHandlers(io, socket) {
     // Assign new challenge to accused
     const newChallenge = assignChallenge(roomId, playerId);
     if (newChallenge) {
+      io.to(socket.data.roomCode).emit('room_state', getRoomState(roomId));
       socket.emit('new_challenge', { id: newChallenge.id, text: newChallenge.text, targetName: newChallenge.targetName, denounceable: newChallenge.denounceable });
     }
   });

@@ -11,6 +11,7 @@ export default function Game() {
     players,
     playerId,
     isHost,
+    hasNonDenounceable,
     drinkVisible,
     denounceVisible,
     denouncePickerVisible,
@@ -49,6 +50,13 @@ export default function Game() {
           👥 {players.length} jugadores
         </div>
       </div>
+
+      {/* Non-denounceable alert (only shown to players who don't have it themselves) */}
+      {hasNonDenounceable && currentChallenge?.denounceable !== false && (
+        <div className="bg-gold/10 border border-gold/30 rounded-2xl p-3 text-center text-sm my-1 text-gold">
+          🛡️ Hay un reto no denunciable en curso
+        </div>
+      )}
 
       {/* Error */}
       {errorMessage && (
